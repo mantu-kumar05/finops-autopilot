@@ -242,3 +242,31 @@ footer {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- AI agent (added) ---- */
+.ai-chip { margin-left: 12px; padding: 2px 10px; border-radius: 999px; font-size: 0.8rem; border: 1px solid currentColor; }
+.ai-chip.on { color: #16a34a; }
+.ai-chip.off { color: #d97706; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; border: 1px solid rgba(128,128,128,.4); background: rgba(128,128,128,.12); }
+.badge.action-auto_resolve { border-color: #16a34a; background: rgba(22,163,74,.15); }
+.badge.action-escalate { border-color: #dc2626; background: rgba(220,38,38,.15); }
+.badge.action-request_info { border-color: #d97706; background: rgba(217,119,6,.15); }
+.badge.source-llm { border-color: #7c3aed; background: rgba(124,58,237,.15); }
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.agent-btn { border: 1px solid #7c3aed; background: rgba(124,58,237,.12); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.agent-btn:disabled { opacity: .5; cursor: not-allowed; }
+.in-review { color: #d97706; }
+.muted { opacity: .7; font-size: 0.85rem; }
+.agent-row td { background: rgba(128,128,128,.06); }
+.agent-card { padding: 12px 4px; }
+.agent-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.agent-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.agent-card-grid > div { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.agent-explanation { margin: 6px 0; }
+.agent-override { margin: 6px 0; color: #dc2626; font-weight: 600; }
+.agent-reasons { margin: 6px 0 0 18px; padding: 0; opacity: .85; font-size: 0.9rem; }
+.history { margin-top: 32px; }
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.stats-row > div { border: 1px solid rgba(128,128,128,.3); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; }
+.stats-row strong { font-size: 1.4rem; }
+.override-mark { color: #dc2626; font-size: 0.75rem; font-weight: 600; }

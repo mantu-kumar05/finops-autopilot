@@ -14,6 +14,7 @@ if not DATABASE_URL:
 engine = create_engine(
     DATABASE_URL,
     echo=False,
+    pool_pre_ping=True,
 )
 
 
@@ -22,3 +23,12 @@ SessionLocal = sessionmaker(
     autoflush=False,
     bind=engine,
 )
+
+
+def get_db():
+    """FastAPI dependency: one session per request."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

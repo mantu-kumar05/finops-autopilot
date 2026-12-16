@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: finops-autopilot-api
+    runtime: docker
+    rootDir: backend
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false        # paste the Neon connection string
+      - key: GROQ_API_KEY
+        sync: false        # free key from console.groq.com
+      - key: CORS_ORIGINS
+        sync: false        # your Vercel URL
