@@ -2,6 +2,10 @@
 
 **Agentic Financial Reconciliation & Exception Resolution Platform**
 
+**Live demo:** https://finops-autopilot-pi.vercel.app
+
+> The backend runs on a free Render instance that sleeps when idle, so the first load can take up to 50 seconds. The demo uses synthetic data.
+
 ![FinOps Autopilot overview](docs/dashboard-overview.png)
 
 FinOps Autopilot is an intelligent financial operations platform that automates payment reconciliation, detects settlement exceptions, identifies anomalous transactions using machine learning, and assists with exception resolution.
