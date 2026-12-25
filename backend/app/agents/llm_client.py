@@ -31,6 +31,25 @@ _UA = "finops-autopilot/0.3 (+https://github.com/mantu-kumar05/finops-autopilot)
 class LLMError(Exception):
     """Provider call failed or returned an unusable reply (retryable)."""
 
+    def __init__(self, message: str = "", retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after          # seconds the provider asked us to wait (HTTP 429)
+
+
+def retry_after_seconds(headers) -> float | None:
+    """Parse a Retry-After header (seconds). Capped so a bad value cannot stall a request."""
+    try:
+        value = float(headers.get("retry-after")) if headers else None
+    except (TypeError, ValueError):
+        return None
+    return min(max(value, 0.0), 10.0) if value is not None else None
+
+
+def pace(started: float, interval: float, now: float | None = None) -> float:
+    """Seconds still to wait so calls are at least `interval` apart (free-tier rate limits)."""
+    now = time.monotonic() if now is None else now
+    return max(0.0, interval - (now - started))
+
 
 def rules_recommendation(case: ExceptionCase) -> Recommendation:
     """Deterministic fallback used with no API key or on LLM failure."""
@@ -70,7 +89,7 @@ def _post(url: str, headers: dict, body: dict) -> dict:
             detail = exc.read().decode("utf-8", "replace")[:200]
         except Exception:                                      # noqa: BLE001
             pass
-        raise LLMError(f"HTTP {exc.code} {detail}") from exc
+        raise LLMError(f"HTTP {exc.code} {detail}", retry_after_seconds(exc.headers)) from exc
 
 
 def _call_groq(case: ExceptionCase) -> str:
@@ -136,6 +155,7 @@ def recommend(case: ExceptionCase, call=None) -> Recommendation:
             return rec
         except (LLMError, urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError) as exc:
             log.warning("LLM %s attempt %d failed: %s", provider, attempt + 1, exc)
-            time.sleep(min(2 ** attempt, 4) * 0.25)
+            wait = getattr(exc, "retry_after", None)          # 429: wait as long as the provider asks
+            time.sleep(wait if wait else min(2 ** attempt, 4) * 0.25)
     log.error("LLM unavailable, using rules fallback for %s", case.exception_id)
     return rules_recommendation(case)

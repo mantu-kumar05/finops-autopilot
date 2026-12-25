@@ -26,7 +26,7 @@ def test_policy_allows_safe_auto_resolve():
 
 
 @pytest.mark.parametrize("kw,reason", [
-    (dict(expected_amount=9000.0, received_amount=8999.0), "above limit"),
+    (dict(expected_amount=9000.0, received_amount=8999.0, currency="USD"), "above limit"),
     (dict(received_amount=800.0), "tolerance"),
     (dict(severity="CRITICAL"), "CRITICAL"),
     (dict(anomaly_prediction=-1), "anomalous"),
@@ -85,3 +85,37 @@ def test_llm_cannot_bypass_policy(monkeypatch):
     out = '{"action":"AUTO_RESOLVE","confidence":0.99,"root_cause":"r","explanation":"e"}'
     d = analyze(case(severity="CRITICAL"), call=lambda c: out)
     assert d.action == Action.ESCALATE and d.overridden
+
+
+# --- currency-aware limits ---
+
+def test_small_inr_difference_on_a_large_inr_amount_can_auto_resolve():
+    # 5,906.82 INR is only about 71 USD, and a 3 INR gap is about 4 US cents.
+    d = apply_policy(case(expected_amount=5906.82, received_amount=5903.82, currency="INR"), rec(conf=0.92))
+    assert d.action == Action.AUTO_RESOLVE and not d.overridden
+
+
+def test_same_number_in_usd_is_still_blocked_by_the_amount_limit():
+    d = apply_policy(case(expected_amount=5906.82, received_amount=5903.82, currency="USD"), rec(conf=0.92))
+    assert d.action == Action.ESCALATE
+    assert any("above limit" in r and "USD" in r for r in d.policy_reasons)
+
+
+def test_large_inr_difference_is_blocked_by_the_difference_limit():
+    # 8,000 INR is about 96 USD, above the 50 USD tolerance.
+    d = apply_policy(case(expected_amount=20000.0, received_amount=12000.0, currency="INR"), rec())
+    assert d.action == Action.ESCALATE
+    assert any("above tolerance" in r and "INR" in r for r in d.policy_reasons)
+
+
+def test_unknown_currency_fails_closed():
+    d = apply_policy(case(currency="XYZ"), rec())
+    assert d.action == Action.ESCALATE and d.overridden
+    assert any("no exchange rate" in r for r in d.policy_reasons)
+
+
+def test_currency_conversion_helper():
+    from app.core.currency import to_usd
+    assert to_usd(100, "usd") == 100
+    assert round(to_usd(1000, "INR"), 2) == 12.0
+    assert to_usd(1, "XYZ") is None and to_usd(1, None) is None

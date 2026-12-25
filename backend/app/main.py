@@ -21,9 +21,12 @@ from app.api.dashboard import router as dashboard_router
 from app.api.agent import router as agent_router
 from app.api.jobs import router as jobs_router
 from app.api.ops import router as ops_router
+from app.api.chat import router as chat_router
+from app.api.events import router as events_router
 from app.core.config import settings
-from app.core.logging_setup import request_logger, setup_logging
+from app.core.logging_setup import RequestLogMiddleware, setup_logging
 from app.models.agent_decision import AgentDecision  # noqa: F401  (creates agent_decisions table)
+from app.models.decision_review import DecisionReview  # noqa: F401  (creates decision_reviews table)
 
 
 setup_logging()
@@ -31,7 +34,7 @@ setup_logging()
 app = FastAPI(
     title="FinOps Autopilot",
     description="Agentic Financial Reconciliation & Exception Resolution Platform",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 
@@ -39,7 +42,7 @@ app = FastAPI(
 # CORS
 # --------------------------------------------------
 
-app.middleware("http")(request_logger)
+app.add_middleware(RequestLogMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -65,6 +68,8 @@ app.include_router(dashboard_router)
 app.include_router(agent_router)
 app.include_router(jobs_router)
 app.include_router(ops_router)
+app.include_router(chat_router)
+app.include_router(events_router)
 
 
 # --------------------------------------------------
@@ -76,7 +81,7 @@ def root():
     return {
         "project": "FinOps Autopilot",
         "status": "running",
-        "version": "0.1.0",
+        "version": "0.3.0",
     }
 
 

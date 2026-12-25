@@ -1,73 +1,68 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import Chat from "./Chat";
+import { useLiveEvents } from "./live";
+import { countByDay } from "./ui/format";
+import Icon from "./ui/icons";
+import { Button } from "./ui/parts";
+import Agent from "./views/Agent";
+import CaseDrawer from "./views/CaseDrawer";
+import Exceptions from "./views/Exceptions";
+import Overview from "./views/Overview";
+import Payments from "./views/Payments";
 import "./App.css";
 
 // Set VITE_API_URL in Vercel (or frontend/.env) to point at the deployed API.
 const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
-const pct = (value) => `${Math.round((Number(value) || 0) * 100)}%`;
-
-const ACTION_LABEL = {
-  AUTO_RESOLVE: "Auto-resolve",
-  ESCALATE: "Escalate",
-  REQUEST_INFO: "Request info",
+const VIEWS = {
+  overview: { label: "Overview", icon: "overview", title: "Overview", sub: "How reconciliation and the AI agent are doing right now." },
+  exceptions: { label: "Exceptions", icon: "exceptions", title: "Exceptions", sub: "Payments whose settlement does not match. Open one to see why." },
+  payments: { label: "Payments", icon: "payments", title: "Payments", sub: "Every payment the platform has processed." },
+  agent: { label: "AI agent", icon: "agent", title: "AI agent", sub: "What the agent decided, why, and whether people agreed." },
 };
 
-function ActionBadge({ action }) {
-  return (
-    <span className={`badge action-${String(action).toLowerCase()}`}>
-      {ACTION_LABEL[action] || action}
-    </span>
-  );
+function readView() {
+  const key = (window.location.hash || "").replace(/^#\/?/, "");
+  return VIEWS[key] ? key : "overview";
 }
 
-function SourceBadge({ source }) {
-  return (
-    <span className={`badge source-${source}`}>
-      {source === "llm" ? "AI" : "rules"}
-    </span>
-  );
+function useTheme() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("finops-theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      /* storage can be blocked; fall back to the system setting */
+    }
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    try {
+      window.localStorage.setItem("finops-theme", theme);
+    } catch {
+      /* ignore */
+    }
+  }, [theme]);
+
+  return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))];
 }
 
-function AgentCard({ result }) {
-  const rec = result.recommendation;
-
+function Brand() {
   return (
-    <div className="agent-card">
-      <div className="agent-card-head">
-        <strong>AI analysis</strong>
-        <SourceBadge source={rec.source} />
-        <span className="muted">confidence {pct(rec.confidence)}</span>
-      </div>
-
-      <div className="agent-card-grid">
-        <div>
-          <span className="muted">Model suggested</span>
-          <ActionBadge action={rec.action} />
-        </div>
-        <div>
-          <span className="muted">Final decision (after guardrails)</span>
-          <ActionBadge action={result.action} />
-        </div>
-        <div>
-          <span className="muted">Root cause</span>
-          <span>{rec.root_cause}</span>
-        </div>
-      </div>
-
-      <p className="agent-explanation">{rec.explanation}</p>
-
-      {result.overridden && (
-        <p className="agent-override">
-          Guardrails overrode the model's suggestion.
-        </p>
-      )}
-
-      <ul className="agent-reasons">
-        {(result.policy_reasons || []).map((reason, index) => (
-          <li key={index}>{reason}</li>
-        ))}
-      </ul>
+    <div className="brand">
+      <span className="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 7h10M4 12h16M4 17h10" />
+          <path d="m17 5 3 2-3 2" />
+        </svg>
+      </span>
+      <span className="brand-text">
+        <strong>FinOps Autopilot</strong>
+        <small>Reconciliation</small>
+      </span>
     </div>
   );
 }
@@ -79,16 +74,33 @@ function App() {
   const [decisions, setDecisions] = useState([]);
   const [stats, setStats] = useState(null);
   const [ready, setReady] = useState(null);
-  const [agentResults, setAgentResults] = useState({});
   const [agentBusyId, setAgentBusyId] = useState(null);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [caseId, setCaseId] = useState(null);
+  const [view, setView] = useState(readView);
+  const [theme, toggleTheme] = useTheme();
   const alive = useRef(true);
+  const refreshTimer = useRef(null);
+
+  useEffect(() => {
+    const onHash = () => setView(readView());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const goto = useCallback((key) => {
+    window.location.hash = `/${key}`;
+    setView(key);
+    setCaseId(null);
+    window.scrollTo?.({ top: 0 });
+  }, []);
 
   const loadAgentData = useCallback(async () => {
     // Optional panels: if the AI endpoints are missing the page still works.
     const [decisionsRes, statsRes, readyRes] = await Promise.allSettled([
-      axios.get(`${API}/agent/decisions`, { params: { limit: 20 } }),
+      axios.get(`${API}/agent/decisions`, { params: { limit: 200 } }),
       axios.get(`${API}/agent/stats`),
       axios.get(`${API}/ready`),
     ]);
@@ -114,7 +126,7 @@ function App() {
       await loadAgentData();
     } catch (error) {
       console.error(error);
-      setMessage(`Unable to load dashboard. Is the API running at ${API}?`);
+      setMessage(`Unable to load the dashboard. Is the API running at ${API}?`);
     }
   }, [loadAgentData]);
 
@@ -123,8 +135,41 @@ function App() {
     loadDashboard();
     return () => {
       alive.current = false;
+      clearTimeout(refreshTimer.current);
     };
   }, [loadDashboard]);
+
+  // Live updates: when the server pushes an event, refresh shortly after
+  // (debounced, so a batch of 20 decisions causes one refresh, not 20).
+  const handleLive = useCallback(() => {
+    clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      if (alive.current) loadDashboard();
+    }, 800);
+  }, [loadDashboard]);
+
+  const { items: liveItems, connected: liveConnected } = useLiveEvents(`${API}/events/stream`, handleLive);
+
+  const reviewException = async (exceptionId, verdict) => {
+    setLoading(true);
+    setMessage("");
+
+    try {
+      await axios.post(`${API}/agent/exceptions/${exceptionId}/review`, { verdict });
+      setMessage(
+        verdict === "approved"
+          ? `${exceptionId} approved and closed.`
+          : `${exceptionId} rejected and sent back to Open.`
+      );
+      await loadDashboard();
+    } catch (error) {
+      console.error(error);
+      const detail = error.response?.data?.detail;
+      setMessage(typeof detail === "string" ? detail : `Could not review ${exceptionId}.`);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const resolveException = async (exceptionId) => {
     setLoading(true);
@@ -147,17 +192,9 @@ function App() {
     setMessage("");
 
     try {
-      const response = await axios.post(
-        `${API}/agent/exceptions/${exceptionId}/analyze`,
-        null,
-        { timeout: 60000 }
-      );
-
-      setAgentResults((previous) => ({
-        ...previous,
-        [exceptionId]: response.data,
-      }));
+      await axios.post(`${API}/agent/exceptions/${exceptionId}/analyze`, null, { timeout: 60000 });
       await loadDashboard();
+      setCaseId(exceptionId); // show the result straight away
     } catch (error) {
       console.error(error);
       setMessage(`AI analysis failed for ${exceptionId}.`);
@@ -167,12 +204,17 @@ function App() {
   };
 
   const waitForJob = async (jobId) => {
-    for (let attempt = 0; attempt < 120; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+    // Free-tier AI calls are paced (about 2 to 7 seconds each), so a full batch can take
+    // several minutes. Poll for up to 15 minutes and show how long it has been running.
+    for (let attempt = 0; attempt < 450; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
       if (!alive.current) return null;
 
       const { data } = await axios.get(`${API}/jobs/${jobId}`);
       if (data.status === "done" || data.status === "failed") return data;
+      if (attempt % 5 === 4) {
+        setMessage(`AI agent is working through the open exceptions... ${(attempt + 1) * 2}s (watch Live activity)`);
+      }
     }
     return null;
   };
@@ -188,9 +230,7 @@ function App() {
 
       if (job && job.status === "done") {
         const result = job.result || {};
-        setMessage(
-          `AI agent finished: ${result.processed ?? 0} exceptions analysed, ${result.failed ?? 0} failed.`
-        );
+        setMessage(`AI agent finished: ${result.processed ?? 0} exceptions analysed, ${result.failed ?? 0} failed.`);
       } else if (job) {
         setMessage(`AI agent job failed: ${job.error}`);
       } else {
@@ -230,7 +270,6 @@ function App() {
       const response = await axios.get(`${API}/ml/anomalies`);
       const anomalies = response.data.results || [];
       const count = anomalies.filter((item) => item.prediction === -1).length;
-
       setMessage(`ML scan completed. ${count} anomalies detected.`);
     } catch (error) {
       console.error(error);
@@ -240,348 +279,161 @@ function App() {
     }
   };
 
+  // Join the three lists once, so every view can show currency and the latest AI decision.
+  const paymentById = useMemo(() => new Map(payments.map((p) => [p.payment_id, p])), [payments]);
+  const latestDecision = useMemo(() => {
+    const map = new Map();
+    decisions.forEach((d) => {
+      if (!map.has(d.exception_id)) map.set(d.exception_id, d); // list is newest first
+    });
+    return map;
+  }, [decisions]);
+  const enriched = useMemo(
+    () =>
+      exceptions.map((e) => ({
+        ...e,
+        currency: paymentById.get(e.payment_id)?.currency,
+        decision: latestDecision.get(e.exception_id) || null,
+      })),
+    [exceptions, paymentById, latestDecision]
+  );
+  const daily = useMemo(() => countByDay(payments, "created_at", 14), [payments]);
+
   if (!summary) {
     return (
-      <div className="app">
-        <h1>FinOps Autopilot</h1>
+      <div className="boot">
+        <Brand />
         {message ? (
-          <p className="error">{message}</p>
+          <p className="boot-error">{message}</p>
         ) : (
-          <p>
-            Loading dashboard... (a free-tier server can take up to a minute
-            to wake up)
-          </p>
+          <p>Loading the dashboard. A free-tier server can take up to a minute to wake up.</p>
         )}
       </div>
     );
   }
 
   const aiOn = ready && ready.analyst_mode === "llm";
+  const attention = (summary.open_exceptions || 0) + (summary.in_review || 0);
+  const meta = VIEWS[view];
+  const busy = { loading, agentBusyId };
+  const actions = { analyze: analyzeWithAgent, resolve: resolveException, review: reviewException };
+  const data = { summary, exceptions: enriched, payments, decisions, stats, ready, liveItems, liveConnected, daily };
+  const openCase = enriched.find((e) => e.exception_id === caseId) || null;
 
   return (
-    <div className="app">
-      <header>
-        <h1>FinOps Autopilot</h1>
-        <p>Agentic Financial Reconciliation Platform</p>
-        <span className="system-status">● System Operational</span>
-        {ready && (
-          <span className={`ai-chip ${aiOn ? "on" : "off"}`}>
-            {aiOn
-              ? `AI analyst: ${ready.llm_provider}`
-              : "Rules mode (no AI key set)"}
-          </span>
-        )}
-      </header>
+    <div className="shell">
+      <aside className="sidebar">
+        <Brand />
+        <nav aria-label="Main">
+          {Object.entries(VIEWS).map(([key, item]) => (
+            <button
+              key={key}
+              type="button"
+              className={view === key ? "nav-item active" : "nav-item"}
+              aria-current={view === key ? "page" : undefined}
+              onClick={() => goto(key)}
+            >
+              <Icon name={item.icon} size={18} />
+              <span>{item.label}</span>
+              {key === "exceptions" && attention > 0 && <b className="nav-badge">{attention}</b>}
+            </button>
+          ))}
+        </nav>
 
-      {message && <div className="message">{message}</div>}
-
-      {/* SUMMARY */}
-
-      <section className="cards">
-        <div className="card">
-          <h3>Total Payments</h3>
-          <strong>{summary.total_payments}</strong>
-        </div>
-
-        <div className="card">
-          <h3>Settlements</h3>
-          <strong>{summary.settlements}</strong>
-        </div>
-
-        <div className="card">
-          <h3>Exceptions</h3>
-          <strong>{summary.exceptions}</strong>
-        </div>
-
-        <div className="card danger">
-          <h3>Open Exceptions</h3>
-          <strong>{summary.open_exceptions}</strong>
-        </div>
-      </section>
-
-      {/* EXCEPTION OVERVIEW */}
-
-      <section className="overview">
-        <h2>Exception Overview</h2>
-
-        <div className="overview-grid">
-          <div>
-            <span>Critical</span>
-            <strong>{summary.critical}</strong>
+        <div className="side-foot">
+          <div className="side-status">
+            <i className="dot ok" />
+            <span>System operational</span>
           </div>
-
-          <div>
-            <span>High</span>
-            <strong>{summary.high}</strong>
-          </div>
-
-          <div>
-            <span>Medium</span>
-            <strong>{summary.medium}</strong>
-          </div>
-
-          <div>
-            <span>In Review</span>
-            <strong>{summary.in_review}</strong>
+          <div className="side-status">
+            <i className={aiOn ? "dot ai" : "dot off"} />
+            <span>{aiOn ? `AI analyst: ${ready.llm_provider}` : "Rules mode, no AI key set"}</span>
           </div>
         </div>
-      </section>
+      </aside>
 
-      {/* AUTOMATION */}
-
-      <section className="actions">
-        <h2>Automation Controls</h2>
-
-        <button onClick={reconcileAll} disabled={loading}>
-          {loading ? "Processing..." : "Run Reconciliation"}
-        </button>
-
-        <button onClick={runAnomalyDetection} disabled={loading}>
-          Run ML Anomaly Detection
-        </button>
-
-        <button onClick={runAgentOnAllOpen} disabled={loading}>
-          Run AI Agent on All Open
-        </button>
-
-        <button onClick={loadDashboard} disabled={loading}>
-          Refresh Dashboard
-        </button>
-      </section>
-
-      {/* EXCEPTIONS */}
-
-      <section className="exceptions">
-        <div className="section-header">
-          <div>
-            <h2>Exception Management</h2>
-            <p>Review and resolve detected financial exceptions.</p>
+      <div className="main">
+        <header className="topbar">
+          <div className="topbar-brand">
+            <Brand />
           </div>
-
-          <span className="live">LIVE</span>
-        </div>
-
-        <div className="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th>Exception ID</th>
-                <th>Payment</th>
-                <th>Type</th>
-                <th>Severity</th>
-                <th>Difference</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {exceptions.map((exception) => {
-                const result = agentResults[exception.exception_id];
-                const busy = agentBusyId === exception.exception_id;
-
-                return (
-                  <Fragment key={exception.exception_id}>
-                    <tr>
-                      <td>{exception.exception_id}</td>
-                      <td>{exception.payment_id}</td>
-                      <td>{exception.exception_type}</td>
-
-                      <td>
-                        <span
-                          className={`severity ${exception.severity.toLowerCase()}`}
-                        >
-                          {exception.severity}
-                        </span>
-                      </td>
-
-                      <td>
-                        {exception.difference !== null
-                          ? exception.difference
-                          : "-"}
-                      </td>
-
-                      <td>{exception.status}</td>
-
-                      <td className="row-actions">
-                        {exception.status === "OPEN" ? (
-                          <>
-                            <button
-                              className="agent-btn"
-                              onClick={() =>
-                                analyzeWithAgent(exception.exception_id)
-                              }
-                              disabled={loading || agentBusyId !== null}
-                            >
-                              {busy ? "Analysing..." : "AI Agent"}
-                            </button>
-
-                            <button
-                              className="resolve-btn"
-                              onClick={() =>
-                                resolveException(exception.exception_id)
-                              }
-                              disabled={loading || agentBusyId !== null}
-                            >
-                              Resolve
-                            </button>
-                          </>
-                        ) : exception.status === "RESOLVED" ? (
-                          <span className="resolved">✓ Resolved</span>
-                        ) : (
-                          <span className="in-review">In review</span>
-                        )}
-                      </td>
-                    </tr>
-
-                    {result && (
-                      <tr className="agent-row">
-                        <td colSpan={7}>
-                          <AgentCard result={result} />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* AI DECISION HISTORY */}
-
-      <section className="history">
-        <div className="section-header">
-          <div>
-            <h2>AI Decision History</h2>
-            <p>
-              Every decision is stored with the reason it was made, and whether
-              the guardrails changed it.
-            </p>
+          <div className="topbar-right">
+            <span className={`live-chip ${liveConnected ? "on" : ""}`} title="Live updates from the server">
+              <i />
+              {liveConnected ? "Live" : "Connecting"}
+            </span>
+            <button type="button" className="icon-btn" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
+              <Icon name={theme === "dark" ? "sun" : "moon"} />
+            </button>
+            <Button variant="ai" icon="chat" onClick={() => setChatOpen(true)}>
+              Ask Copilot
+            </Button>
           </div>
-        </div>
+        </header>
 
-        {stats && (
-          <div className="stats-row">
+        <main className="page" id="main">
+          <div className="page-head">
             <div>
-              <span>Decisions</span>
-              <strong>{stats.total_decisions}</strong>
+              <h1>{meta.title}</h1>
+              <p>{meta.sub}</p>
             </div>
-            <div>
-              <span>By AI</span>
-              <strong>{(stats.by_source && stats.by_source.llm) || 0}</strong>
-            </div>
-            <div>
-              <span>By rules</span>
-              <strong>{(stats.by_source && stats.by_source.rules) || 0}</strong>
-            </div>
-            <div>
-              <span>Guardrail overrides</span>
-              <strong>{stats.policy_overrides}</strong>
-            </div>
+            {(view === "overview" || view === "exceptions") && (
+              <div className="page-actions">
+                <button type="button" className="icon-btn" onClick={loadDashboard} disabled={loading} aria-label="Refresh data" title="Refresh data">
+                  <Icon name="refresh" />
+                </button>
+                <Button icon="scale" onClick={reconcileAll} disabled={loading}>
+                  Reconcile
+                </Button>
+                <Button icon="scan" onClick={runAnomalyDetection} disabled={loading}>
+                  ML scan
+                </Button>
+                <Button variant="primary" icon="play" onClick={runAgentOnAllOpen} disabled={loading}>
+                  {loading ? "Working" : "Run AI agent"}
+                </Button>
+              </div>
+            )}
           </div>
-        )}
 
-        <div className="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Exception</th>
-                <th>Model suggested</th>
-                <th>Final</th>
-                <th>Confidence</th>
-                <th>Source</th>
-                <th>Why</th>
-              </tr>
-            </thead>
+          {message && (
+            <div className="banner" role="status">
+              <span>{message}</span>
+              <button type="button" className="icon-btn small" onClick={() => setMessage("")} aria-label="Dismiss message">
+                <Icon name="close" size={15} />
+              </button>
+            </div>
+          )}
 
-            <tbody>
-              {decisions.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="muted">
-                    No AI decisions yet. Click "AI Agent" on an open exception.
-                  </td>
-                </tr>
-              )}
+          {view === "overview" && <Overview data={data} onOpenCase={setCaseId} goto={goto} />}
+          {view === "exceptions" && <Exceptions data={data} busy={busy} actions={actions} onOpenCase={setCaseId} />}
+          {view === "payments" && <Payments data={data} />}
+          {view === "agent" && <Agent data={data} onOpenCase={setCaseId} />}
 
-              {decisions.map((decision) => (
-                <tr key={decision.id}>
-                  <td>
-                    {decision.created_at
-                      ? new Date(decision.created_at).toLocaleString()
-                      : "-"}
-                  </td>
-                  <td>{decision.exception_id}</td>
-                  <td>
-                    <ActionBadge action={decision.llm_action} />
-                  </td>
-                  <td>
-                    <ActionBadge action={decision.final_action} />
-                    {decision.overridden === "true" && (
-                      <span className="override-mark" title="Changed by guardrails">
-                        {" "}overridden
-                      </span>
-                    )}
-                  </td>
-                  <td>{pct(decision.confidence)}</td>
-                  <td>
-                    <SourceBadge source={decision.source} />
-                  </td>
-                  <td>
-                    <div>{decision.root_cause}</div>
-                    <div className="muted">{decision.explanation}</div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <footer className="page-foot">FinOps Autopilot. The AI recommends, guardrails decide, people stay in control.</footer>
+        </main>
+      </div>
 
-      {/* PAYMENTS */}
+      <nav className="tabbar" aria-label="Main">
+        {Object.entries(VIEWS).map(([key, item]) => (
+          <button key={key} type="button" className={view === key ? "active" : ""} aria-current={view === key ? "page" : undefined} onClick={() => goto(key)}>
+            <Icon name={item.icon} size={20} />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
 
-      <section className="payments">
-        <div className="section-header">
-          <div>
-            <h2>Payment Operations</h2>
-            <p>Monitor processed financial transactions.</p>
-          </div>
-        </div>
+      {openCase && (
+        <CaseDrawer
+          exception={openCase}
+          decision={openCase.decision}
+          payment={paymentById.get(openCase.payment_id)}
+          busy={busy}
+          actions={actions}
+          onClose={() => setCaseId(null)}
+        />
+      )}
 
-        <div className="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th>Payment ID</th>
-                <th>Customer</th>
-                <th>Merchant</th>
-                <th>Amount</th>
-                <th>Currency</th>
-                <th>Status</th>
-                <th>Processor</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {payments.map((payment) => (
-                <tr key={payment.payment_id}>
-                  <td>{payment.payment_id}</td>
-                  <td>{payment.customer_id}</td>
-                  <td>{payment.merchant_id}</td>
-                  <td>{payment.amount.toFixed(2)}</td>
-                  <td>{payment.currency}</td>
-                  <td>{payment.status}</td>
-                  <td>{payment.processor}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <footer>FinOps Autopilot · Automated Financial Operations</footer>
+      {chatOpen && <Chat api={API} onClose={() => setChatOpen(false)} />}
     </div>
   );
 }

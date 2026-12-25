@@ -8,6 +8,7 @@ from app.models.payment import Payment
 from app.models.settlement import Settlement
 from app.models.exception import ExceptionRecord
 from app.models.agent_decision import AgentDecision
+from app.models.decision_review import DecisionReview  # noqa: F401
 
 
 def init_db():

@@ -2,7 +2,7 @@
 
 **Agentic Financial Reconciliation & Exception Resolution Platform**
 
-![FinOps Autopilot dashboard](docs/dashboard.png)
+![FinOps Autopilot overview](docs/dashboard-overview.png)
 
 FinOps Autopilot is an intelligent financial operations platform that automates payment reconciliation, detects settlement exceptions, identifies anomalous transactions using machine learning, and assists with exception resolution.
 
@@ -14,6 +14,11 @@ FinOps Autopilot is an intelligent financial operations platform that automates 
 - Bulk reconciliation
 - ML-based anomaly detection
 - Agent-assisted exception resolution
+- **AI analyst** (free Groq/Gemini) proposes an action; **deterministic guardrails decide**; every decision is audited
+- **FinOps Copilot**: a chat assistant that answers from live data using read-only tools, streams its steps, and checks its own answers
+- **Human-in-the-loop** approve/reject with a measured human-AI agreement rate
+- **Live activity feed** (Server-Sent Events) for decisions, reviews and background jobs
+- Metrics endpoint, request ids, rate limiting, CI
 - Real-time operational dashboard with automated refresh
 - Exception management and Payment Operations monitoring
 - PostgreSQL persistence
@@ -51,6 +56,20 @@ FinOps Autopilot is an intelligent financial operations platform that automates 
          │       finops DB      │
          └──────────────────────┘
 ```
+
+> Full design write-up with diagrams, safety decisions and scaling limits: **[docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md)**
+
+## 🤖 AI features
+
+| Feature | How it works |
+|---|---|
+| AI analyst | Groq/Gemini returns action + confidence + reason as JSON; invalid or truncated output is rejected and a rules fallback is used |
+| Guardrails | `AUTO_RESOLVE` only if confidence, amount, difference, severity, ML score and settlement checks all pass. The model can never bypass them (tested) |
+| Copilot chat | `POST /chat` streams tool calls, results and the answer. 8 read-only tools, no SQL from the model, a hard step limit, an ID grounding check, and a rules fallback when the model is down |
+| Human review | `POST /agent/exceptions/{id}/review` approves (closes) or rejects (reopens). Stats show how often humans agree with the AI |
+| Live feed | `GET /events/stream` pushes decisions, reviews and job status to the dashboard |
+
+Try asking the Copilot: *"Which critical exceptions are still open?"*, *"Why was EXC_PAY_000016 escalated?"*, *"How is the AI agent doing?"*
 
 ## 🔄 How It Works
 
@@ -103,7 +122,9 @@ Processes detected exceptions and updates their operational status. Users can tr
 
 ## 📊 Demo Data
 
-The synthetic development data contains:
+`python -m data.generate_data` creates 20 payments. For a richer demo run `python -m data.seed_demo --reset`: it grows the set to 60 payments with settlements that cover every agent path (exact matches, small fee differences the AI may auto-resolve, large-ticket payments that guardrails must block, HIGH/CRITICAL mismatches, missing settlements). Then click **Run Reconciliation** and **Run AI Agent on All Open**.
+
+Original small data set for reference:
 
 | Metric | Value |
 |---|---|
@@ -211,7 +232,9 @@ python -m app.db.init_db
 python -m data.generate_data
 ```
 
-5. Start the API:
+5. (Optional, free AI) put one key in `.env`: `GROQ_API_KEY=...` from https://console.groq.com/keys. Without a key everything still works in rules mode.
+
+6. Start the API:
 
 ```
 uvicorn app.main:app --reload
@@ -245,17 +268,39 @@ Frontend: http://localhost:5173
 | POST | `/reconcile-all` | Runs reconciliation across all payments |
 | GET | `/ml/anomalies` | Runs anomaly detection against payment data |
 | POST | `/exceptions/{exception_id}/resolve` | Processes an exception through the Resolution Agent |
+| POST | `/agent/exceptions/{id}/analyze` | AI analyst + guardrails for one exception (audited) |
+| POST | `/agent/exceptions/{id}/review` | Human approves or rejects an `IN_REVIEW` exception |
+| GET | `/agent/decisions`, `/agent/stats` | Audit trail and statistics (incl. human agreement rate) |
+| POST | `/chat` | Copilot chat, streamed as Server-Sent Events |
+| GET | `/events/stream` | Live events (decisions, reviews, jobs), Server-Sent Events |
+| POST | `/jobs/reconcile-all`, `/jobs/agent-analyze-open` | Background jobs (poll `GET /jobs/{id}`) |
+| GET | `/ready`, `/metrics` | Readiness (DB, analyst and chat mode) and Prometheus metrics |
 
 ## 📈 Dashboard
 
-The React dashboard provides:
+The React dashboard has four pages (Overview, Exceptions, Payments, AI agent), light and dark mode, and a phone layout.
 
-- Payment, settlement and exception counts
-- Open, critical, high, medium and in-review exception counts
-- Exception management table and Payment Operations table
-- Reconciliation controls and ML anomaly detection control
-- Exception resolution actions
-- Automated dashboard refresh
+![Overview in light mode](docs/dashboard-overview.png)
+
+**Exception details.** Every exception opens a panel with the amounts, the payment, the AI's reasoning, the guardrail reason and the progress from detection to human review. Here the guardrail compares the amount in US-dollar equivalent, so a pound or rupee payment is judged fairly.
+
+![Exception details](docs/exception-details.png)
+
+**FinOps Copilot.** A live chat assistant that answers from the real data through read-only tools. Each answer shows which tool it used and is checked against the data before it is shown.
+
+![FinOps Copilot](docs/copilot-chat.png)
+
+**Dark mode.**
+
+![Overview in dark mode](docs/dashboard-dark.png)
+
+What the dashboard shows:
+
+- Payments reconciled, with matched, resolved, in-review and open counts
+- Payment volume per day, exceptions by severity, AI decisions by action
+- Human agreement: how often reviewers approve the AI outcome
+- Live activity feed (decisions, reviews and background jobs appear as they happen)
+- Approve or reject each AI decision, run reconciliation, the ML scan and the AI agent
 
 ## 🧪 Example ML Output
 
@@ -277,7 +322,7 @@ The React dashboard provides:
 
 ## 📌 Project Status
 
-**MVP complete**
+**Feature complete for a portfolio-grade MVP**
 
 - [x] PostgreSQL database and SQLAlchemy models
 - [x] Synthetic financial data
@@ -289,6 +334,10 @@ The React dashboard provides:
 - [x] FastAPI APIs
 - [x] React dashboard with exception management and Payment Operations
 - [x] Automated dashboard refresh
+- [x] AI analyst with deterministic guardrails and audit trail
+- [x] Copilot chat with tool calling, streaming and grounding check
+- [x] Human review workflow and live activity feed
+- [x] Metrics, rate limiting, CI, Docker, deployment config
 
 ## 🎯 Purpose
 

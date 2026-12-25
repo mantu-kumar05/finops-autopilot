@@ -24,10 +24,17 @@ class Settings:
     LLM_MODEL: str = _f("LLM_MODEL", "")                # empty = provider default
     LLM_TIMEOUT_SECONDS: float = float(_f("LLM_TIMEOUT_SECONDS", "20"))
     LLM_MAX_RETRIES: int = int(_f("LLM_MAX_RETRIES", "1"))
+    LLM_MIN_INTERVAL_SECONDS: str = _f("LLM_MIN_INTERVAL_SECONDS", "")   # empty = provider default
     # Policy guardrails
     AUTO_RESOLVE_MIN_CONFIDENCE: float = float(_f("AUTO_RESOLVE_MIN_CONFIDENCE", "0.85"))
     AUTO_RESOLVE_MAX_AMOUNT: float = float(_f("AUTO_RESOLVE_MAX_AMOUNT", "5000"))
     AUTO_RESOLVE_MAX_DIFFERENCE: float = float(_f("AUTO_RESOLVE_MAX_DIFFERENCE", "50"))
+    # Chat assistant
+    CHAT_MAX_TOOL_STEPS: int = int(_f("CHAT_MAX_TOOL_STEPS", "4"))
+    CHAT_MAX_HISTORY: int = int(_f("CHAT_MAX_HISTORY", "10"))
+    CHAT_MAX_MESSAGE_CHARS: int = int(_f("CHAT_MAX_MESSAGE_CHARS", "1000"))
+    CHAT_RATE_LIMIT_PER_MIN: int = int(_f("CHAT_RATE_LIMIT_PER_MIN", "20"))
+    CHAT_TIMEOUT_SECONDS: float = float(_f("CHAT_TIMEOUT_SECONDS", "30"))
     # CORS (comma separated). Add your Vercel URL in production.
     CORS_ORIGINS: list[str] = [o.strip() for o in _f("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
 
@@ -41,6 +48,12 @@ class Settings:
             if keys[name]:
                 return name
         return None
+
+    def min_interval(self) -> float:
+        """Seconds between LLM calls in batch jobs, to stay inside free-tier rate limits."""
+        if self.LLM_MIN_INTERVAL_SECONDS.strip():
+            return float(self.LLM_MIN_INTERVAL_SECONDS)
+        return {"groq": 2.2, "gemini": 6.5}.get(self.provider() or "", 0.0)
 
     def model(self) -> str | None:
         p = self.provider()
