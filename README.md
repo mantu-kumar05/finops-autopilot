@@ -149,52 +149,46 @@ Example exception:
 
 | Layer | Technology |
 |---|---|
-| Frontend | React, Vite, Axios |
-| Backend | FastAPI (Python) |
-| ORM | SQLAlchemy |
-| Database | PostgreSQL (Psycopg2) |
-| Machine Learning | Scikit-learn |
-| Runtime | Python + Node.js |
+| Frontend | React 19, Vite, Axios, hand-made SVG charts, light and dark theme |
+| Backend | FastAPI (Python), Server-Sent Events for live updates |
+| AI | Groq or Gemini (free tier) through a small stdlib client, with a rules fallback |
+| ORM and database | SQLAlchemy 2, PostgreSQL (Psycopg2) |
+| Machine learning | Scikit-learn (anomaly detection) |
+| Quality | pytest (100+ tests), GitHub Actions CI, Prometheus metrics |
+| Deployment | Docker, Render (API), Vercel (dashboard), Neon (PostgreSQL) |
 
 ## 📁 Project Structure
 
-```
+```text
 finops-autopilot/
 ├── backend/
 │   ├── app/
-│   │   ├── agents/
-│   │   │   └── resolution_agent.py
-│   │   ├── api/
-│   │   │   ├── dashboard.py
-│   │   │   └── reconciliation.py
-│   │   ├── db/
-│   │   │   ├── base.py
-│   │   │   ├── database.py
-│   │   │   └── init_db.py
-│   │   ├── ml/
-│   │   │   └── anomaly_detector.py
-│   │   ├── models/
-│   │   │   ├── customer.py
-│   │   │   ├── merchant.py
-│   │   │   ├── payment.py
-│   │   │   ├── settlement.py
-│   │   │   └── exception.py
-│   │   ├── services/
-│   │   │   ├── reconciliation.py
-│   │   │   └── bulk_reconciliation.py
+│   │   ├── agents/      analyst.py, policy.py (guardrails), llm_client.py, resolution_agent.py
+│   │   ├── chat/        Copilot: engine, tools, grounding check, SSE streaming, rules fallback
+│   │   ├── api/         dashboard, reconciliation, agent, chat, events, jobs, ops
+│   │   ├── core/        config, currency (USD-equivalent limits), logging
+│   │   ├── db/          base, database, init_db
+│   │   ├── ml/          anomaly_detector.py
+│   │   ├── models/      payment, settlement, exception, agent_decision, decision_review ...
+│   │   ├── services/    reconciliation, jobs, events, metrics, ratelimit, demo_scenarios
 │   │   └── main.py
-│   ├── data/
-│   │   ├── generate_data.py
-│   │   └── test_reconciliation.py
+│   ├── data/            generate_data.py, seed_demo.py
+│   ├── tests/           agent, guardrails, chat, jobs, rate limits, data layer
+│   ├── Dockerfile
 │   ├── .env.example
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx
-│   │   ├── App.css
-│   │   └── main.jsx
-│   ├── package.json
-│   └── vite.config.js
+│   │   ├── views/       Overview, Exceptions, Payments, Agent, CaseDrawer
+│   │   ├── ui/          charts, icons, formatting, shared parts
+│   │   ├── App.jsx, Chat.jsx, live.js, sse.js
+│   │   └── App.css
+│   ├── tests_js/
+│   └── package.json
+├── docs/                SYSTEM_DESIGN.md and screenshots
+├── .github/workflows/   CI
+├── docker-compose.yml
+├── render.yaml
 └── README.md
 ```
 
